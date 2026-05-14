@@ -107,6 +107,33 @@ module InvestigationsHelper
   end
 
   # Check if an analyzer found significant issues worth showing expanded
+  # Computes overall credibility from all analyzer signals.
+  # Nil columns (analysis not yet run) are treated as neutral — absent data
+  # must never produce a penalty. This mirrors the || 1.0 pattern used for
+  # integrity scores (temporal, statistical, quotation) throughout the codebase.
+  def credibility_score(investigation)
+    coordination  = investigation.coordinated_narrative&.dig("coordination_score").to_f
+    completeness  = (investigation.contextual_gaps&.dig("completeness_score") || 1.0).to_f
+    manipulation  = investigation.emotional_manipulation&.dig("manipulation_score").to_f
+    headline_bait = investigation.headline_bait_score.to_f / 100.0
+    misrep        = investigation.source_misrepresentation&.dig("misrepresentation_score").to_f
+    temporal      = 1.0 - (investigation.temporal_manipulation&.dig("temporal_integrity_score") || 1.0).to_f
+    statistical   = 1.0 - (investigation.statistical_deception&.dig("statistical_integrity_score") || 1.0).to_f
+    quotation     = 1.0 - (investigation.selective_quotation&.dig("quotation_integrity_score") || 1.0).to_f
+    laundering    = investigation.authority_laundering&.dig("laundering_score").to_f
+    bias          = investigation.rhetorical_analysis&.dig("narrative_bias_score").to_f
+
+    signals = [ coordination, 1.0 - completeness, manipulation, headline_bait,
+                misrep, temporal, statistical, quotation, laundering, bias ]
+
+    worst_signal    = signals.max
+    significant     = signals.select { |s| s > 0.25 }
+    avg_significant = significant.any? ? significant.sum / significant.size : 0.0
+
+    blended = worst_signal * 0.6 + avg_significant * 0.4
+    (1.0 - blended).clamp(0, 1)
+  end
+
   def analyzer_significant?(investigation, analyzer)
     case analyzer
     when :source_misrepresentation

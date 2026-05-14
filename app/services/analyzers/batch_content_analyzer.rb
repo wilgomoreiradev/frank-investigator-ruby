@@ -259,6 +259,14 @@ module Analyzers
       }
     end
 
+    FALLBACK_DEFAULTS = {
+      "Analyzers::SourceMisrepresentationDetector" => { "misrepresentations" => [], "misrepresentation_score" => 0.0, "summary" => "" },
+      "Analyzers::TemporalManipulationDetector"    => { "manipulations" => [], "temporal_integrity_score" => 1.0, "summary" => "" },
+      "Analyzers::StatisticalDeceptionDetector"    => { "deceptions" => [], "statistical_integrity_score" => 1.0, "summary" => "" },
+      "Analyzers::SelectiveQuotationDetector"      => { "quotations" => [], "quotation_integrity_score" => 1.0, "summary" => "" },
+      "Analyzers::AuthorityLaunderingDetector"     => { "chains" => [], "laundering_score" => 0.0, "summary" => "" }
+    }.freeze
+
     def run_individual_fallbacks
       {
         source_misrepresentation: run_fallback(Analyzers::SourceMisrepresentationDetector),
@@ -275,7 +283,7 @@ module Analyzers
       result.to_h.transform_values { |v| v.is_a?(Array) ? v.map { |i| i.respond_to?(:to_h) ? i.to_h : i } : v }
     rescue StandardError => e
       Rails.logger.warn("Fallback #{klass.name} failed: #{e.message}")
-      nil
+      FALLBACK_DEFAULTS[klass.name]
     end
 
     def empty_results

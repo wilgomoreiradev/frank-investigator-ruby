@@ -1,4 +1,14 @@
-# Frank Investigator
+# Frank Investigator (Fork)
+
+> Fork of the original project [akitaonrails/frank_investigator](https://github.com/akitaonrails/frank_investigator).
+>
+> **Changes in this fork:**
+> - Bug fix: credibility score always returned 0% when analyzers returned nil
+> - Support for local LLMs via Ollama (no paid API required)
+> - Docker setup for local development with GPU support
+> - Ollama setup instructions
+
+---
 
 Frank Investigator is a Rails 8.1 news fact-checking pipeline that assesses claims extracted from news articles through evidence graphs, source authority analysis, and multi-model LLM consensus.
 
@@ -85,6 +95,52 @@ FRANK_INVESTIGATOR_EMBEDDING_MODEL=openai/text-embedding-3-small   # use text-em
 FRANK_INVESTIGATOR_EMBEDDING_DIMENSIONS=1536
 QUARANTINED_MODELS=                        # Comma-separated models to skip
 ```
+
+## Getting Started with Ollama (free)
+
+Run a local Ollama instance (with GPU acceleration if available):
+
+```bash
+docker run --gpus all -d \
+  -v ollama:/root/.ollama \
+  -p 11434:11434 \
+  --name ollama \
+  ollama/ollama
+```
+
+Pull the models you want to use:
+
+```bash
+docker exec ollama ollama pull llama3.2
+docker exec ollama ollama pull nomic-embed-text
+```
+
+Then start the app pointing at your local Ollama instance:
+
+```bash
+FRANK_INVESTIGATOR_LLM_PROVIDER=openai \
+FRANK_INVESTIGATOR_LLM_MODELS=llama3.2 \
+OLLAMA_BASE_URL=http://localhost:11434/v1 \
+FRANK_INVESTIGATOR_EMBEDDING_PROVIDER=openai \
+FRANK_INVESTIGATOR_EMBEDDING_MODEL=nomic-embed-text \
+FRANK_INVESTIGATOR_EMBEDDING_DIMENSIONS=768 \
+bin/dev
+```
+
+Required environment variables for Ollama:
+
+```bash
+FRANK_INVESTIGATOR_LLM_PROVIDER=openai          # Use the OpenAI-compatible endpoint
+FRANK_INVESTIGATOR_LLM_MODELS=llama3.2          # Any model pulled into Ollama
+OLLAMA_BASE_URL=http://localhost:11434/v1        # Ollama's OpenAI-compatible API
+FRANK_INVESTIGATOR_EMBEDDING_PROVIDER=openai    # Embeddings also go through Ollama
+FRANK_INVESTIGATOR_EMBEDDING_MODEL=nomic-embed-text
+FRANK_INVESTIGATOR_EMBEDDING_DIMENSIONS=768     # nomic-embed-text outputs 768 dimensions
+```
+
+No `OPENAI_API_KEY` or `OPENROUTER_API_KEY` is required when using Ollama.
+
+> **Note:** Local models are significantly less capable than GPT-4 or Claude at structured claim extraction and multi-step reasoning. Expect lower verdict quality compared to cloud providers, especially on long articles with complex citation graphs.
 
 ## Testing
 

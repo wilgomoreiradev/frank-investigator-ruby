@@ -110,4 +110,94 @@ class InvestigationsHelperTest < ActionView::TestCase
 
     assert_nil active_step_name(investigation)
   end
+
+  # ─── credibility_score ────────────────────────────────────────────────────
+
+  test "credibility_score returns > 0 when all analyzer columns are nil (no analyses run yet)" do
+    root = Article.create!(url: "https://cred1.com/a", normalized_url: "https://cred1.com/a", host: "cred1.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+
+    # All JSON columns are nil — the root cause of the original 0% bug
+    assert_nil inv.contextual_gaps
+    assert_nil inv.coordinated_narrative
+    assert_nil inv.emotional_manipulation
+    assert_nil inv.source_misrepresentation
+    assert_nil inv.temporal_manipulation
+    assert_nil inv.statistical_deception
+    assert_nil inv.selective_quotation
+    assert_nil inv.authority_laundering
+    assert_nil inv.rhetorical_analysis
+
+    score = credibility_score(inv)
+    assert_operator score, :>, 0.0, "credibility must not be 0 when no analyses have run"
+    assert_in_delta 1.0, score, 0.01, "credibility should be ~100% when no problem signals exist"
+  end
+
+  test "credibility_score returns > 0 when contextual_gaps is an empty hash" do
+    root = Article.create!(url: "https://cred2.com/a", normalized_url: "https://cred2.com/a", host: "cred2.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+    inv.update_column(:contextual_gaps, {})
+
+    score = credibility_score(inv)
+    assert_operator score, :>, 0.0, "empty contextual_gaps must not produce 0% credibility"
+  end
+
+  test "credibility_score returns > 0 when contextual_gaps has no completeness_score key" do
+    root = Article.create!(url: "https://cred3.com/a", normalized_url: "https://cred3.com/a", host: "cred3.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+    inv.update_column(:contextual_gaps, { "gaps" => [], "summary" => "ok" })
+
+    score = credibility_score(inv)
+    assert_operator score, :>, 0.0, "missing completeness_score key must not produce 0% credibility"
+  end
+
+  test "credibility_score penalises a low completeness_score legitimately" do
+    root = Article.create!(url: "https://cred4.com/a", normalized_url: "https://cred4.com/a", host: "cred4.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+    inv.update_column(:contextual_gaps, { "completeness_score" => 0.0, "gaps" => [], "summary" => "critical gaps" })
+
+    score = credibility_score(inv)
+    assert_operator score, :<, 1.0, "low completeness_score should reduce credibility"
+  end
+
+  test "credibility_score returns ~100% for a clean investigation with all good scores" do
+    root = Article.create!(url: "https://cred5.com/a", normalized_url: "https://cred5.com/a", host: "cred5.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+
+    inv.update_columns(
+      contextual_gaps:        { "completeness_score" => 0.95, "gaps" => [], "summary" => "complete" },
+      coordinated_narrative:  { "coordination_score" => 0.02, "summary" => "independent" },
+      emotional_manipulation: { "manipulation_score" => 0.05, "summary" => "low" },
+      source_misrepresentation: { "misrepresentation_score" => 0.0, "summary" => "accurate" },
+      temporal_manipulation:  { "temporal_integrity_score" => 0.98, "summary" => "current" },
+      statistical_deception:  { "statistical_integrity_score" => 1.0, "summary" => "sound" },
+      selective_quotation:    { "quotation_integrity_score" => 1.0, "summary" => "faithful" },
+      authority_laundering:   { "laundering_score" => 0.0, "summary" => "transparent" },
+      rhetorical_analysis:    { "narrative_bias_score" => 0.05, "fallacies" => [], "summary" => "neutral" }
+    )
+
+    score = credibility_score(inv)
+    assert_operator score, :>, 0.85, "clean investigation should produce high credibility"
+  end
+
+  test "credibility_score is not influenced by run_fallback returning nil (FALLBACK_DEFAULTS used)" do
+    # Simulate what the BatchContentAnalyzer does when a fallback raises:
+    # run_fallback returns FALLBACK_DEFAULTS[klass.name] instead of nil.
+    # The database columns get safe neutral values, so credibility is unaffected.
+    root = Article.create!(url: "https://cred6.com/a", normalized_url: "https://cred6.com/a", host: "cred6.com")
+    inv  = Investigation.create!(submitted_url: root.url, normalized_url: root.normalized_url, root_article: root)
+
+    Analyzers::BatchContentAnalyzer::FALLBACK_DEFAULTS.each do |_klass, defaults|
+      case defaults
+      when ->(d) { d.key?("misrepresentation_score") } then inv.update_column(:source_misrepresentation, defaults)
+      when ->(d) { d.key?("temporal_integrity_score") } then inv.update_column(:temporal_manipulation, defaults)
+      when ->(d) { d.key?("statistical_integrity_score") } then inv.update_column(:statistical_deception, defaults)
+      when ->(d) { d.key?("quotation_integrity_score") } then inv.update_column(:selective_quotation, defaults)
+      when ->(d) { d.key?("laundering_score") } then inv.update_column(:authority_laundering, defaults)
+      end
+    end
+
+    score = credibility_score(inv)
+    assert_in_delta 1.0, score, 0.01, "FALLBACK_DEFAULTS must produce neutral (non-zero) credibility"
+  end
 end

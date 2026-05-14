@@ -10,6 +10,15 @@ require "webmock/minitest"
 module LlmStubs
   OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
+  # All chat completion endpoints that should be stubbed.
+  # Includes OpenRouter and any OpenAI-compatible base URL (e.g. Ollama) configured via env.
+  def self.chat_completion_urls
+    urls = [ OPENROUTER_URL ]
+    base = ENV["OLLAMA_BASE_URL"].to_s.strip
+    urls << "#{base}/chat/completions" if ENV["FRANK_INVESTIGATOR_LLM_PROVIDER"].to_s == "openai" && !base.empty?
+    urls
+  end
+
   # Stub Fetchers::WebSearcher to avoid Chromium launches in tests.
   # Returns a single fake search result.
   def self.stub_web_searcher!
@@ -33,30 +42,33 @@ module LlmStubs
 
   # Generic LLM response that works for all structured-output analyzers.
   # The response adapts based on the schema name in the request.
+  # Stubs OpenRouter and any configured OpenAI-compatible endpoint (e.g. Ollama).
   def self.stub_openrouter!
-    WebMock.stub_request(:post, OPENROUTER_URL)
-      .to_return do |request|
-        body = JSON.parse(request.body) rescue {}
-        schema_name = extract_schema_name(body)
-        response_content = build_response_for(schema_name)
+    chat_completion_urls.each do |url|
+      WebMock.stub_request(:post, url)
+        .to_return do |request|
+          body = JSON.parse(request.body) rescue {}
+          schema_name = extract_schema_name(body)
+          response_content = build_response_for(schema_name)
 
-        {
-          status: 200,
-          headers: { "Content-Type" => "application/json" },
-          body: {
-            id: "gen-#{SecureRandom.hex(8)}",
-            model: body.dig("model") || "anthropic/claude-sonnet-4-6",
-            choices: [ {
-              message: {
-                role: "assistant",
-                content: response_content.to_json
-              },
-              finish_reason: "stop"
-            } ],
-            usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 }
-          }.to_json
-        }
-      end
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json" },
+            body: {
+              id: "gen-#{SecureRandom.hex(8)}",
+              model: body.dig("model") || "anthropic/claude-sonnet-4-6",
+              choices: [ {
+                message: {
+                  role: "assistant",
+                  content: response_content.to_json
+                },
+                finish_reason: "stop"
+              } ],
+              usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 }
+            }.to_json
+          }
+        end
+    end
   end
 
   # Stub the models endpoint that RubyLLM may call
